@@ -1,4 +1,4 @@
-# receptionist-bot-rs
+# Receptron
 
 Slack bot for self-servicing automation of common or predictable tasks.
 
