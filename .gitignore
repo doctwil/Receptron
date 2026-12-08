@@ -1,0 +1,18 @@
+# Rust build output
+target/
+
+# Local env and secrets (terraform reads tokens from ./secrets)
+.env
+.env.*
+secrets/
+
+# Terraform local state and provider cache
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+
+# Dev artifact written by the in-memory test db
+all_responses.json
+
+.DS_Store

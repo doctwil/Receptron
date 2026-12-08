@@ -4,6 +4,7 @@ use receptionist::cloudformation::deploy_mock_receptionist_stack;
 use receptionist::config::ReceptionistAppConfig;
 use receptionist::{
     create_response, delete_response, get_response_by_id, get_responses_for_collaborator,
+    update_response, ReceptionistListener,
 };
 use receptionist::{
     get_or_init_dynamo_client, get_responses_for_listener, mock_receptionist_response,
@@ -210,7 +211,7 @@ async fn tester_2_electric_boogaloo() {
 
     assert_eq!(mock_1.clone(), found_response);
 
-    let _resp = delete_response(mock_1.clone()).await.unwrap();
+    delete_response(mock_1.clone()).await.unwrap();
 
     let query_result = get_responses_for_listener(mock_1.clone().listener)
         .await
@@ -230,4 +231,43 @@ async fn tester_2_electric_boogaloo() {
     let result = get_responses_for_collaborator(collab).await.unwrap();
 
     assert_eq!(result.len(), 2);
+
+    // moving a response to another channel and swapping its collaborators must not leave
+    // stale items behind under the old channel / old collaborator
+    let mut moved = mock_2.clone();
+    moved.listener = ReceptionistListener::SlackChannel {
+        channel_id: "C_MOVED".to_string(),
+    };
+    moved.collaborators = vec!["new_collaborator".to_string()];
+    update_response(moved.clone()).await.unwrap();
+
+    assert_eq!(
+        get_responses_for_listener(mock_2.listener.clone())
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(
+        get_responses_for_listener(moved.listener.clone())
+            .await
+            .unwrap(),
+        vec![moved.clone()]
+    );
+    assert_eq!(get_response_by_id(&moved.id).await.unwrap(), moved);
+    assert_eq!(
+        get_responses_for_collaborator(collab).await.unwrap().len(),
+        1
+    );
+    assert_eq!(
+        get_responses_for_collaborator("new_collaborator")
+            .await
+            .unwrap(),
+        vec![moved.clone()]
+    );
+
+    delete_response(moved.clone()).await.unwrap();
+    let remaining = client.scan().table_name(TABLE_NAME).send().await.unwrap();
+    // only mock_3's response item + its collaborator item remain
+    assert_eq!(remaining.count(), 2);
 }

@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{from_str, Value};
 use slack_morphism::prelude::*;
 use std::sync::Arc;
-use tracing::error;
+use tracing::{debug, error};
 
 /// To `ack` the event, Slack needs empty content or a 204 status code like (StatusCode::OK, "")
 pub async fn axum_handler_slack_interactions_api(
@@ -50,7 +50,9 @@ pub async fn handle_slack_interaction(
                     }
                 }
             }
-            _ => todo!(),
+            other => {
+                debug!("Ignoring unsupported interaction type: {:?}", other);
+            }
         }
 
         (StatusCode::NO_CONTENT, serde_json::to_value("").unwrap())

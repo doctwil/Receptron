@@ -178,6 +178,13 @@ impl ReceptionistResponse {
             pt!("Select Collaborators"),
         );
 
+        // pre-select existing collaborators, otherwise submitting an edit replaces them with an empty list
+        let multi_users_select_element = if self.collaborators.is_empty() {
+            multi_users_select_element
+        } else {
+            multi_users_select_element.with_initial_users(self.collaborators.clone())
+        };
+
         slack_blocks![
             some_into(
                 SlackSectionBlock::new()

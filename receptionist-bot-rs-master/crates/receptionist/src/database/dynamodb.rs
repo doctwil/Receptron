@@ -5,7 +5,6 @@ use anyhow::{anyhow, bail, Result};
 use aws_sdk_dynamodb::model::{
     AttributeValue, DeleteRequest, KeysAndAttributes, PutRequest, WriteRequest,
 };
-use aws_sdk_dynamodb::output::BatchWriteItemOutput;
 use aws_sdk_dynamodb::{Client, Config, Endpoint, Region};
 use aws_types::Credentials;
 use serde::{Deserialize, Serialize};
@@ -64,34 +63,114 @@ pub async fn setup_dynamo_client(
     }
 }
 
-pub async fn create_response(rec_response: ReceptionistResponse) -> Result<BatchWriteItemOutput> {
-    let client = get_or_init_dynamo_client().await;
-
-    let table_items_before_formatting = convert_response_to_table_items(rec_response)?;
-
-    // using a map iterator is breaking here when ? operator used :shrug:
+pub async fn create_response(rec_response: ReceptionistResponse) -> Result<()> {
     let mut all_items: Vec<HashMap<String, AttributeValue>> = Vec::new();
-    for item in table_items_before_formatting {
+    for item in convert_response_to_table_items(rec_response)? {
         all_items.push(to_item(item)?)
     }
 
-    let output = client
-        .batch_write_item()
-        .request_items(
-            TABLE_NAME.to_string(),
-            all_items
-                .into_iter()
-                .map(|item| {
-                    WriteRequest::builder()
-                        .put_request(PutRequest::builder().set_item(Some(item)).build())
-                        .build()
-                })
-                .collect::<Vec<WriteRequest>>(),
-        )
-        .send()
-        .await?;
+    batch_write(
+        all_items
+            .into_iter()
+            .map(|item| {
+                WriteRequest::builder()
+                    .put_request(PutRequest::builder().set_item(Some(item)).build())
+                    .build()
+            })
+            .collect(),
+    )
+    .await
+}
 
-    Ok(output)
+/// Every table item belonging to a response (the response item plus one item per collaborator)
+/// uses the response ID as its sort key, so querying the inverted index by ID finds all of them,
+/// including items left under an old channel or for a removed collaborator.
+async fn get_stored_keys_for_response_id(response_id: &str) -> Result<Vec<(String, String)>> {
+    let client = get_or_init_dynamo_client().await;
+
+    let mut keys = Vec::new();
+    let mut exclusive_start_key = None;
+    loop {
+        let result = client
+            .query()
+            .table_name(TABLE_NAME)
+            .index_name(INDEX_NAME)
+            .key_condition_expression("sk = :response_id")
+            .expression_attribute_values(
+                ":response_id",
+                to_attribute_value(response_id.to_string())?,
+            )
+            .set_exclusive_start_key(exclusive_start_key)
+            .send()
+            .await?;
+
+        for item in result.items().unwrap_or_default() {
+            let key: TableItemKey = from_item(item.to_owned())?;
+            keys.push((key.pk, key.sk));
+        }
+
+        match result.last_evaluated_key() {
+            Some(last_key) if !last_key.is_empty() => {
+                exclusive_start_key = Some(last_key.to_owned())
+            }
+            _ => break,
+        }
+    }
+
+    Ok(keys)
+}
+
+async fn delete_keys(keys: Vec<(String, String)>) -> Result<()> {
+    let mut requests = Vec::new();
+    for (pk, sk) in keys {
+        requests.push(
+            WriteRequest::builder()
+                .delete_request(
+                    DeleteRequest::builder()
+                        .key("pk", to_attribute_value(pk)?)
+                        .key("sk", to_attribute_value(sk)?)
+                        .build(),
+                )
+                .build(),
+        );
+    }
+
+    batch_write(requests).await
+}
+
+/// BatchWriteItem accepts at most 25 requests and rejects an empty list.
+/// Unprocessed items (throttling) are retried a few times before giving up.
+async fn batch_write(requests: Vec<WriteRequest>) -> Result<()> {
+    let client = get_or_init_dynamo_client().await;
+
+    for chunk in requests.chunks(25) {
+        let mut pending: HashMap<String, Vec<WriteRequest>> =
+            HashMap::from([(TABLE_NAME.to_string(), chunk.to_vec())]);
+
+        for attempt in 0..5u64 {
+            let output = client
+                .batch_write_item()
+                .set_request_items(Some(pending))
+                .send()
+                .await?;
+
+            pending = output.unprocessed_items.unwrap_or_default();
+            pending.retain(|_, reqs| !reqs.is_empty());
+            if pending.is_empty() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100 * 2u64.pow(attempt as u32))).await;
+        }
+
+        if !pending.is_empty() {
+            bail!(
+                "DynamoDB did not process all writes after retries: {:?}",
+                pending
+            )
+        }
+    }
+
+    Ok(())
 }
 
 pub async fn get_responses_for_listener(
@@ -114,7 +193,7 @@ pub async fn get_responses_for_listener(
         return Ok(Vec::new());
     }
 
-    Ok(from_items(result.items().unwrap().to_owned())?)
+    Ok(from_items(result.items().unwrap_or_default().to_owned())?)
 }
 
 pub async fn get_response_by_id(response_id: &str) -> Result<ReceptionistResponse> {
@@ -136,7 +215,7 @@ pub async fn get_response_by_id(response_id: &str) -> Result<ReceptionistRespons
         bail!("Item not found")
     } else {
         let mut all_responses: Vec<ReceptionistResponse> = Vec::new();
-        for item in items.unwrap().to_owned() {
+        for item in items.unwrap_or_default().to_owned() {
             let as_item_struct: ReceptionistTableItem = from_item(item)?;
             match as_item_struct {
                 ReceptionistTableItem::Response {
@@ -155,39 +234,32 @@ pub async fn get_response_by_id(response_id: &str) -> Result<ReceptionistRespons
     }
 }
 
-pub async fn delete_response(rec_response: ReceptionistResponse) -> Result<BatchWriteItemOutput> {
-    let client = get_or_init_dynamo_client().await;
-
-    let table_items_before_formatting = convert_response_to_table_items(rec_response)?;
-
-    let output = client
-        .batch_write_item()
-        .request_items(
-            TABLE_NAME.to_string(),
-            table_items_before_formatting
-                .into_iter()
-                .map(|item| {
-                    let (pk, sk) = item.get_pk_sk_strings();
-                    WriteRequest::builder()
-                        // .put_request(PutRequest::builder().set_item(Some(item)).build())
-                        .delete_request(
-                            DeleteRequest::builder()
-                                .key("pk", to_attribute_value(pk).unwrap())
-                                .key("sk", to_attribute_value(sk).unwrap())
-                                .build(),
-                        )
-                        .build()
-                })
-                .collect::<Vec<WriteRequest>>(),
-        )
-        .send()
-        .await?;
-
-    Ok(output)
+/// Deletes everything stored under this response's ID, rather than only the items derived
+/// from the (possibly stale) copy passed in.
+pub async fn delete_response(rec_response: ReceptionistResponse) -> Result<()> {
+    let stored_keys = get_stored_keys_for_response_id(&rec_response.id).await?;
+    delete_keys(stored_keys).await
 }
 
-pub async fn update_response(response: ReceptionistResponse) -> Result<BatchWriteItemOutput> {
-    create_response(response).await
+/// Writes the new items first, then removes any previously stored items that no longer apply
+/// (e.g. the old channel's response item after a channel change, or removed collaborators).
+pub async fn update_response(response: ReceptionistResponse) -> Result<()> {
+    let stored_keys = get_stored_keys_for_response_id(&response.id).await?;
+
+    let new_keys: Vec<(String, String)> = convert_response_to_table_items(response.clone())?
+        .iter()
+        .map(|item| item.get_pk_sk_strings())
+        .collect();
+
+    create_response(response).await?;
+
+    delete_keys(
+        stored_keys
+            .into_iter()
+            .filter(|key| !new_keys.contains(key))
+            .collect(),
+    )
+    .await
 }
 
 async fn get_collaborator_items(user_id: &str) -> Result<Vec<ReceptionistTableItem>> {
@@ -206,7 +278,7 @@ async fn get_collaborator_items(user_id: &str) -> Result<Vec<ReceptionistTableIt
     }
 
     Ok(from_items::<ReceptionistTableItem>(
-        result.items().unwrap().to_owned(),
+        result.items().unwrap_or_default().to_owned(),
     )?)
 }
 
@@ -226,8 +298,8 @@ pub async fn get_responses_for_collaborator(user_id: &str) -> Result<Vec<Recepti
             } => {
                 keys_builder = keys_builder.keys(
                     [
-                        ("pk".to_owned(), to_attribute_value(listener_pk).unwrap()),
-                        ("sk".to_owned(), to_attribute_value(sk).unwrap()),
+                        ("pk".to_owned(), to_attribute_value(listener_pk)?),
+                        ("sk".to_owned(), to_attribute_value(sk)?),
                     ]
                     .into_iter()
                     .collect::<HashMap<String, AttributeValue>>(),
@@ -247,10 +319,8 @@ pub async fn get_responses_for_collaborator(user_id: &str) -> Result<Vec<Recepti
     Ok(from_items(
         result
             .responses
-            .unwrap()
-            .get(TABLE_NAME)
-            .unwrap()
-            .to_owned(),
+            .and_then(|mut responses| responses.remove(TABLE_NAME))
+            .unwrap_or_default(),
     )?)
 
     // alternate method of writing the above without mutating array:
@@ -294,7 +364,7 @@ pub async fn wait_for_table(_table_name: &str, _override_url: &str) {
             return;
         } else {
             count += 1;
-            std::thread::sleep(Duration::from_secs_f32(0.25));
+            tokio::time::sleep(Duration::from_millis(250)).await;
         }
     }
     panic!("Table not found");
@@ -356,6 +426,13 @@ impl From<ReceptionistResponse> for ReceptionistTableItem {
             receptionist_response: rec_response,
         }
     }
+}
+
+/// Just the primary key of any table item
+#[derive(Deserialize)]
+struct TableItemKey {
+    pk: String,
+    sk: String,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
