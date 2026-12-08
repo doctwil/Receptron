@@ -54,12 +54,13 @@ impl ReceptionistAction {
                 } => {
                     if message.is_empty() {
                         Some(SlackBlockValidationError {
-                            block_id: BlockSectionRouter::PostChannelMsgInput.to_block_id(index),
+                            block_id: BlockSectionRouter::PDThreadedMsgInput.to_block_id(index),
                             error_message: "message is empty".to_string(),
                         })
                     } else if escalation_policy_id.is_empty() {
                         Some(SlackBlockValidationError {
-                            block_id: BlockSectionRouter::PostChannelMsgInput.to_block_id(index),
+                            block_id: BlockSectionRouter::PDEscalationPolicyInput
+                                .to_block_id(index),
                             error_message: "no escalation policy provided".to_string(),
                         })
                     } else {

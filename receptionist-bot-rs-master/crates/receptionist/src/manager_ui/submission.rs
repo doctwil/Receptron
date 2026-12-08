@@ -9,7 +9,7 @@ use anyhow::{anyhow, bail, Context, Result};
 use serde_json::{from_str, from_value};
 use slack_morphism::prelude::*;
 use std::{collections::HashMap, str::FromStr};
-use tracing::{error, info};
+use tracing::info;
 
 pub async fn process_submission_event(
     submission_event: SlackInteractionViewSubmissionEvent,
@@ -17,10 +17,7 @@ pub async fn process_submission_event(
     let user_id: String = submission_event.user.id.to_string();
 
     match submission_event.view.view {
-        SlackView::Home(_home_view) => {
-            error!("Home views are unhandled");
-            todo!();
-        }
+        SlackView::Home(_home_view) => bail!("Home view submissions are unhandled"),
         SlackView::Modal(modal) => {
             let private_metadata: MetaForManagerView = from_str(
                 &modal

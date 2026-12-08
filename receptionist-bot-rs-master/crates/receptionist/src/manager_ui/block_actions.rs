@@ -88,9 +88,14 @@ pub async fn process_action_event(
                             .update_manager_modal_view(view_id.to_owned(), &private_metadata)
                             .await?
                     }
-                    BlockSectionRouter::MessageConditionValueInput => {
-                        todo!()
-                    }
+                    // Plain-text inputs are not dispatch-enabled, so Slack only sends their
+                    // values with the view submission. Ignore them here rather than panicking.
+                    BlockSectionRouter::MessageConditionValueInput
+                    | BlockSectionRouter::AttachEmojiInput
+                    | BlockSectionRouter::ReplyThreadedMsgInput
+                    | BlockSectionRouter::PostChannelMsgInput
+                    | BlockSectionRouter::PDEscalationPolicyInput
+                    | BlockSectionRouter::PDThreadedMsgInput => {}
                     BlockSectionRouter::ActionTypeSelected => {
                         let mut response = private_metadata
                             .response
@@ -108,17 +113,6 @@ pub async fn process_action_event(
                             .update_manager_modal_view(view_id.to_owned(), &private_metadata)
                             .await?
                     }
-                    BlockSectionRouter::AttachEmojiInput => {
-                        todo!()
-                    }
-                    BlockSectionRouter::ReplyThreadedMsgInput => {
-                        todo!()
-                    }
-                    BlockSectionRouter::PostChannelMsgInput => {
-                        todo!()
-                    }
-                    BlockSectionRouter::PDEscalationPolicyInput => todo!(),
-                    BlockSectionRouter::PDThreadedMsgInput => todo!(),
                 }
             }
             Ok(())

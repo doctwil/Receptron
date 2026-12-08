@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use slack_morphism::prelude::*;
 use std::str::FromStr;
 use strum::{EnumDiscriminants, EnumIter, EnumString, IntoEnumIterator};
+use tracing::error;
 
 #[derive(Debug, Serialize, Deserialize, PartialEq, EnumDiscriminants, Clone)]
 #[strum_discriminants(derive(EnumIter))]
@@ -240,18 +241,51 @@ impl MessageCondition {
         .concat()
     }
 
+    /// Phrases are matched literally, and only as whole words (not inside a larger word).
+    /// Non-word boundaries are used instead of `\b` so phrases that start or end with
+    /// punctuation (e.g. `c++`) still match.
     pub fn should_trigger(&self, message: &str) -> bool {
-        match &self {
+        let pattern = match &self {
             MessageCondition::MatchPhrase(phrase) => {
-                let re = Regex::new(format!("\\b{phrase}\\b").as_str())
-                    .expect("Unable to compile regex for search phrase");
-                re.is_match(message)
+                format!(r"(?:^|\W){}(?:\W|$)", regex::escape(phrase))
             }
-            MessageCondition::MatchRegex(reg) => {
-                let re = Regex::new(reg)
-                    .expect("Unable to compile regex for custom regex pattern search phrase");
-                re.is_match(message)
+            MessageCondition::MatchRegex(reg) => reg.to_owned(),
+        };
+
+        match Regex::new(&pattern) {
+            Ok(re) => re.is_match(message),
+            Err(err) => {
+                error!("Skipping condition with invalid pattern `{pattern}`: {err}");
+                false
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn phrase(p: &str) -> MessageCondition {
+        MessageCondition::MatchPhrase(p.to_string())
+    }
+
+    #[test]
+    fn phrase_matches_whole_words_only() {
+        assert!(phrase("help").should_trigger("can someone help?"));
+        assert!(phrase("help").should_trigger("help"));
+        assert!(!phrase("help").should_trigger("that was helpful"));
+    }
+
+    #[test]
+    fn phrase_with_regex_metacharacters_is_literal() {
+        assert!(phrase("(help").should_trigger("need (help here"));
+        assert!(phrase("c++").should_trigger("anyone know c++ well?"));
+        assert!(!phrase("a.b").should_trigger("axb"));
+    }
+
+    #[test]
+    fn invalid_regex_does_not_panic() {
+        assert!(!MessageCondition::MatchRegex("(unclosed".to_string()).should_trigger("x"));
     }
 }

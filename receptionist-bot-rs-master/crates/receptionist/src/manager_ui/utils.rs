@@ -7,6 +7,7 @@ use serde_json::to_string;
 use slack_morphism::prelude::*;
 use std::str::FromStr;
 use strum::{Display, EnumDiscriminants, EnumIter, EnumString, IntoEnumIterator};
+use tracing::error;
 
 #[derive(Debug, PartialEq, Serialize, Deserialize, Clone)]
 pub struct MetaForManagerView {
@@ -89,9 +90,18 @@ pub async fn new_manager_view(meta: &MetaForManagerView) -> SlackView {
 }
 
 async fn response_selector_blocks(user_id: &str) -> Vec<SlackBlock> {
-    let responses = get_responses_for_collaborator(user_id)
-        .await
-        .expect("error getting responses");
+    let responses = match get_responses_for_collaborator(user_id).await {
+        Ok(responses) => responses,
+        Err(err) => {
+            error!(
+                "Error getting responses for collaborator {}: {}",
+                user_id, err
+            );
+            return slack_blocks![some_into(SlackSectionBlock::new().with_text(pt!(
+                "Something went wrong loading your responses, please try again later."
+            )))];
+        }
+    };
 
     if responses.is_empty() {
         return slack_blocks![some_into(SlackSectionBlock::new().with_text(pt!(
