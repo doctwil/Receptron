@@ -81,6 +81,12 @@ pub trait MessageHelpers {
     fn is_hidden(&self) -> bool {
         false
     }
+
+    /// A new top-level message typed by a person: not a bot, not a thread reply, and not a
+    /// system message like "X has joined the channel" or a topic change (those have a subtype).
+    fn is_human_top_level_post(&self) -> bool {
+        false
+    }
 }
 
 impl MessageHelpers for SlackMessageEvent {
@@ -95,6 +101,10 @@ impl MessageHelpers for SlackMessageEvent {
 
     fn is_hidden(&self) -> bool {
         self.hidden.is_some()
+    }
+
+    fn is_human_top_level_post(&self) -> bool {
+        self.subtype.is_none() && !self.is_bot_message() && !self.is_hidden() && !self.is_threaded()
     }
 }
 
@@ -149,6 +159,29 @@ pub fn add_emoji_colons(emoji_name: &str) -> String {
         [.., b':'] => format!(":{emoji_name}"),
         [..] => format!(":{emoji_name}:"),
     }
+}
+
+/// Text that mentions a Slack user group by handle. Must be posted with `link_names` enabled,
+/// which makes Slack turn `@handle` into a real user group mention.
+/// # Examples
+/// ```rust
+/// use receptionist::usergroup_mention_text;
+/// assert_eq!("@batman please triage", usergroup_mention_text("@batman", "please triage"));
+/// assert_eq!("@batman", usergroup_mention_text(" batman ", ""));
+/// ```
+pub fn usergroup_mention_text(usergroup_handle: &str, message: &str) -> String {
+    let handle = normalize_usergroup_handle(usergroup_handle);
+    let message = message.trim();
+    if message.is_empty() {
+        format!("@{handle}")
+    } else {
+        format!("@{handle} {message}")
+    }
+}
+
+/// `@batman` and ` batman ` are both stored/used as `batman`
+pub fn normalize_usergroup_handle(usergroup_handle: &str) -> &str {
+    usergroup_handle.trim().trim_start_matches('@')
 }
 
 #[cfg(test)]

@@ -19,7 +19,8 @@ pub enum ViewBlockStateType {
         selected_option: StaticSelectSelectedOptionValueState,
     },
     PlainTextInput {
-        value: String,
+        /// null when an optional input is left empty
+        value: Option<String>,
     },
     MultiUsersSelect {
         selected_users: Vec<String>,
@@ -46,7 +47,9 @@ impl ViewBlockStateType {
 
     pub fn get_plain_text_value(&self) -> Result<String> {
         match self {
-            ViewBlockStateType::PlainTextInput { value } => Ok(value.to_owned()),
+            ViewBlockStateType::PlainTextInput { value } => {
+                Ok(value.to_owned().unwrap_or_default())
+            }
             _ => bail!("block is not a plain text input"),
         }
     }
@@ -89,5 +92,12 @@ mod tests {
 
         let _view_block_state_type: ViewBlockStateType = from_value(test_2).unwrap();
         let _custom_slack_view_state_wrapper: CustomSlackViewState = from_value(test).unwrap();
+    }
+
+    #[test]
+    fn empty_optional_plain_text_input_is_empty_string() {
+        let state: ViewBlockStateType =
+            from_value(json!({"type": "plain_text_input", "value": null})).unwrap();
+        assert_eq!(state.get_plain_text_value().unwrap(), "");
     }
 }

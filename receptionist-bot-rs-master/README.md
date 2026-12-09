@@ -133,6 +133,7 @@ The Receptionist bot's Slack configuration is in a single `./manifest.yml` file 
 | ---------------- | ------------- | ----------------------
 | Matches a Regex  | Done ✅   | Slack Message
 | Matches a Phrase | Done ✅   | Slack Message
+| Any Message (every new top-level post from a person) | Done ✅   | Slack Message
 | Is From a specific User | Planned | Slack Message
 
 ## Actions that a Response can take
@@ -144,6 +145,7 @@ Tag Pagerduty oncall for <X> team in thread | Done ✅    | Slack Message
 Send Message To Channel | Done ✅   | Slack Message
 Tag Pagerduty oncall for <X> team in channel | Planned   | Slack Message
 Send Message To User | Planned   | Slack Message
+Tag User Group in thread (e.g. an on-call rotation like `@batman`) | Done ✅ | Slack Message
 Tag User in thread | Planned | Slack Message
 Tag User in Channel | Planned | Slack Message
 Forward message to a channel | Planned   | Slack Message
@@ -151,10 +153,22 @@ Forward message to a user | Planned   | Slack Message
 send webhook with custom payload | Planned   | Slack Message
 
 
+## Example: On-Call Triage Channel
+Tag your on-call rotation's Slack user group under every new request in a channel:
+
+1. Invite the bot to the channel (`/invite @Receptionist Bot`). It only receives messages from channels it's a member of.
+2. Run `/rec-manage` and choose **Create a Receptionist Response**.
+3. Select the channel, set the condition type to **Any Message**, and set the action to **Tag User Group in Thread**.
+4. Enter the group's handle (e.g. `batman`) and, optionally, a message such as `is on call and will triage this`.
+
+Only new top-level posts from people are triaged, including posts with files attached. Thread replies, bot/integration messages, and join/topic notices are ignored.
+
+The mention is posted with Slack's `link_names` option, which turns `@batman` into a real group mention. If your workspace restricts who can mention user groups, allow the bot to do so.
+
 ## Known Bugs & Limitations
 
 ### Limitations
-- App will not scan bot messages, hidden messages, or threaded messages to help prevent infinite loops or negatively impacting the signal-to-noise ratio of the channel.
+- App will not scan bot messages, hidden messages, threaded messages, or system messages (joins, topic changes, etc.) to help prevent infinite loops or negatively impacting the signal-to-noise ratio of the channel.
   - listening for bot messages may be introduced in the future but only if the message condition is scoped to that single bot (user-specific message conditions have not been written yet, which blocks this bot message feature)
 
 

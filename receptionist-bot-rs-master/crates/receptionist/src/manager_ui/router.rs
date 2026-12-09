@@ -25,6 +25,8 @@ pub enum BlockSectionRouter {
     PostChannelMsgInput,
     PDEscalationPolicyInput,
     PDThreadedMsgInput,
+    UsergroupHandleInput,
+    UsergroupMsgInput,
 }
 
 impl BlockSectionRouter {

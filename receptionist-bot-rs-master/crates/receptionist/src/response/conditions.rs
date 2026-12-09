@@ -76,6 +76,7 @@ impl ReceptionistCondition {
                     MessageCondition::MatchRegex(cur_str) => {
                         new_variant.update_string(std::mem::take(cur_str))
                     }
+                    MessageCondition::AnyMessage => (),
                 };
                 *message_condition = new_variant;
             }
@@ -115,6 +116,7 @@ impl ReceptionistCondition {
                         error_message: re_err.to_string(),
                     }),
                 },
+                MessageCondition::AnyMessage => None,
             },
         }
     }
@@ -126,6 +128,8 @@ impl ReceptionistCondition {
 pub enum MessageCondition {
     MatchPhrase(String),
     MatchRegex(String),
+    /// Every new top-level message from a person, e.g. for triaging a support channel
+    AnyMessage,
 }
 
 impl MessageCondition {
@@ -133,6 +137,7 @@ impl MessageCondition {
         match self {
             MessageCondition::MatchPhrase(s) => !s.is_empty(),
             MessageCondition::MatchRegex(s) => !s.is_empty() && Regex::new(s).is_ok(),
+            MessageCondition::AnyMessage => true,
         }
     }
 
@@ -140,6 +145,7 @@ impl MessageCondition {
         *self = match self {
             Self::MatchPhrase(_current) => Self::MatchPhrase(new_string),
             Self::MatchRegex(_current) => Self::MatchRegex(new_string),
+            Self::AnyMessage => Self::AnyMessage,
         };
     }
 
@@ -151,6 +157,7 @@ impl MessageCondition {
         match &self {
             MessageCondition::MatchPhrase(_) => "Phrase Match",
             MessageCondition::MatchRegex(_) => "Regex Match",
+            MessageCondition::AnyMessage => "Any Message",
         }
     }
 
@@ -229,6 +236,13 @@ impl MessageCondition {
                     some_into(SlackContextBlock::new(vec![context]))
                 ]
             }
+
+            MessageCondition::AnyMessage => {
+                let context: SlackContextBlockElement = md!(
+                    "Triggers on every new top-level message posted by a person (not bots, thread replies, or join/leave notices)"
+                );
+                slack_blocks![some_into(SlackContextBlock::new(vec![context]))]
+            }
         }
     }
 
@@ -250,6 +264,7 @@ impl MessageCondition {
                 format!(r"(?:^|\W){}(?:\W|$)", regex::escape(phrase))
             }
             MessageCondition::MatchRegex(reg) => reg.to_owned(),
+            MessageCondition::AnyMessage => return true,
         };
 
         match Regex::new(&pattern) {
@@ -282,6 +297,35 @@ mod tests {
         assert!(phrase("(help").should_trigger("need (help here"));
         assert!(phrase("c++").should_trigger("anyone know c++ well?"));
         assert!(!phrase("a.b").should_trigger("axb"));
+    }
+
+    #[test]
+    fn any_message_always_triggers_and_round_trips() {
+        let condition = ReceptionistCondition::ForMessage(MessageCondition::AnyMessage);
+        assert!(MessageCondition::AnyMessage.should_trigger("anything at all"));
+        assert!(condition.validate(Some(0)).is_none());
+
+        let json = serde_json::to_value(&condition).unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!({"type": "for_message", "criteria": {"type": "any_message"}})
+        );
+        assert_eq!(
+            serde_json::from_value::<ReceptionistCondition>(json).unwrap(),
+            condition
+        );
+    }
+
+    #[test]
+    fn switching_to_any_message_and_back() {
+        let mut condition = ReceptionistCondition::message_phrase("help");
+        condition.update_condition_type("any-message").unwrap();
+        assert_eq!(
+            condition,
+            ReceptionistCondition::ForMessage(MessageCondition::AnyMessage)
+        );
+        condition.update_condition_type("match-phrase").unwrap();
+        assert_eq!(condition, ReceptionistCondition::message_phrase(""));
     }
 
     #[test]

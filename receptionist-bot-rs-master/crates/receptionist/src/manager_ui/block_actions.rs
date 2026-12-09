@@ -95,7 +95,9 @@ pub async fn process_action_event(
                     | BlockSectionRouter::ReplyThreadedMsgInput
                     | BlockSectionRouter::PostChannelMsgInput
                     | BlockSectionRouter::PDEscalationPolicyInput
-                    | BlockSectionRouter::PDThreadedMsgInput => {}
+                    | BlockSectionRouter::PDThreadedMsgInput
+                    | BlockSectionRouter::UsergroupHandleInput
+                    | BlockSectionRouter::UsergroupMsgInput => {}
                     BlockSectionRouter::ActionTypeSelected => {
                         let mut response = private_metadata
                             .response

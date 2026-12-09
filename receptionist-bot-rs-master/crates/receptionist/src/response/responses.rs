@@ -220,6 +220,11 @@ impl ReceptionistResponse {
                         "Tag Oncall: {escalation_policy_id} - {}..",
                         message.chars().take(10).collect::<String>()
                     ),
+                    MessageAction::TagUsergroupInThread { usergroup, message } => format!(
+                        "Tag @{} - {}..",
+                        crate::normalize_usergroup_handle(usergroup),
+                        message.chars().take(10).collect::<String>()
+                    ),
                 },
             })
             .collect();
