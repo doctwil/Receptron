@@ -12,8 +12,6 @@ Slack bot for self-servicing automation of common or predictable tasks.
 - [Special Thanks & Shoutouts](#special-thanks--shoutouts)
 - [ARCHITECTURE.md](./ARCHITECTURE.md)
 
-<img src=./manager.png width="450px" >
-
 ## Local Development
 ### Prerequisites
 - ngrok
