@@ -244,6 +244,30 @@ fn parse_manager_block_states(
                     }
                 }
             }
+            BlockSectionRouter::UsergroupHandleInput => {
+                let action = parsed_submission.response.get_action_mut(index_result?)?;
+
+                match action {
+                    ReceptionistAction::ForMessage(msg_action) => match msg_action {
+                        MessageAction::TagUsergroupInThread { usergroup, .. } => {
+                            *usergroup = block_state.get_plain_text_value()?
+                        }
+                        _ => bail!("wrong action type for user group input"),
+                    },
+                }
+            }
+            BlockSectionRouter::UsergroupMsgInput => {
+                let action = parsed_submission.response.get_action_mut(index_result?)?;
+
+                match action {
+                    ReceptionistAction::ForMessage(msg_action) => match msg_action {
+                        MessageAction::TagUsergroupInThread { message, .. } => {
+                            *message = block_state.get_plain_text_value()?
+                        }
+                        _ => bail!("wrong action type for user group message input"),
+                    },
+                }
+            }
         }
     }
 

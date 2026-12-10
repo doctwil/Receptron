@@ -24,3 +24,20 @@ pub fn slack_plain_text_input_block_for_view(
         .with_block_id(router_variant.to_block_id(index),)
     )]
 }
+
+/// Same as `slack_plain_text_input_block_for_view`, but Slack lets the user leave it empty
+pub fn slack_optional_plain_text_input_block_for_view(
+    router_variant: BlockSectionRouter,
+    index: Option<usize>,
+    existing_value: String,
+    placeholder: &str,
+    label: &str,
+) -> Vec<SlackBlock> {
+    slack_plain_text_input_block_for_view(router_variant, index, existing_value, placeholder, label)
+        .into_iter()
+        .map(|block| match block {
+            SlackBlock::Input(input) => SlackBlock::Input(input.with_optional(true)),
+            other => other,
+        })
+        .collect()
+}

@@ -1449,6 +1449,7 @@ version = "0.1.0"
 dependencies = [
  "lambda_http",
  "receptionist",
+ "serde_json",
  "slack-morphism",
  "tokio",
  "tracing",

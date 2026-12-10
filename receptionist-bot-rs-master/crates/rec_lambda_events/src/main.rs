@@ -3,8 +3,11 @@ use lambda_http::{
     lambda_runtime::{self, Context, Error},
     Body, IntoResponse, Request, RequestExt, Response,
 };
-use receptionist::{handle_slack_event, SlackEventSignatureVerifier, SlackStateWorkaround};
-use slack_morphism::prelude::SlackPushEvent;
+use receptionist::{
+    handle_slack_event, is_slack_timeout_retry, parse_slack_push_event,
+    SlackEventSignatureVerifier, SlackStateWorkaround, SLACK_RETRY_REASON_HEADER,
+};
+use serde_json::Value;
 use tokio::sync::OnceCell;
 use tracing::{debug, error, warn};
 
@@ -31,11 +34,29 @@ async fn events_api_lambda(req: Request, _ctx: Context) -> Result<Response<Body>
         return Ok(empty_response(401));
     }
 
-    let push_event_callback = match req.payload::<SlackPushEvent>() {
+    let retry_reason = req
+        .headers()
+        .get(SLACK_RETRY_REASON_HEADER)
+        .and_then(|value| value.to_str().ok());
+    if is_slack_timeout_retry(retry_reason) {
+        return Ok(empty_response(200));
+    }
+
+    let raw_payload = match req.payload::<Value>() {
         Ok(Some(payload)) => payload,
         Ok(None) => return Ok(empty_response(400)),
         Err(err) => {
             error!("Unable to deserialize request body: {}", err);
+            return Ok(empty_response(400));
+        }
+    };
+
+    let push_event_callback = match parse_slack_push_event(raw_payload) {
+        Ok(Some(event)) => event,
+        // unsupported message subtype: acknowledge so Slack doesn't retry
+        Ok(None) => return Ok(empty_response(200)),
+        Err(err) => {
+            error!("Unable to deserialize slack event: {}", err);
             return Ok(empty_response(400));
         }
     };

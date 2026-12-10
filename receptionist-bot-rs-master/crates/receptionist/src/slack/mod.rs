@@ -7,7 +7,10 @@ pub mod utils;
 pub mod verification;
 
 pub use commands_api::{axum_handler_handle_slack_commands_api, handle_slack_command};
-pub use events_api::{axum_handler_slack_events_api, handle_slack_event};
+pub use events_api::{
+    axum_handler_slack_events_api, handle_slack_event, is_slack_timeout_retry,
+    parse_slack_push_event, SLACK_RETRY_REASON_HEADER,
+};
 pub use interaction_api::{
     axum_handler_slack_interactions_api, handle_slack_interaction, SlackInteractionWrapper,
 };
